@@ -1,114 +1,170 @@
-# Bot SECOP II — Régimen Especial (sin ofertas)
+# Bot Local SECOP II — Régimen Especial (sin ofertas)
 
-Herramienta de automatización RPA local (**Python + Tkinter + Playwright**) para crear o retomar borradores de procesos de **Régimen Especial (sin ofertas)** en SECOP II a partir de una cola JSON estructurada y una carpeta local de PDFs.
+Aplicación de escritorio en Python (Tkinter + Playwright) para automatizar la carga de borradores y modificatorios de contratos en **SECOP II — Régimen especial (sin ofertas)** de forma 100% local en Windows, con **inicio de sesión manual**, **aviso obligatorio de seguridad antes de iniciar** y **supervisión humana**.
 
-> **Parte 2 de un flujo en dos etapas:** consume directamente el JSON plano de 15 claves generado por **`extractor-pdf-secop`**, cerrando el ciclo desde el expediente escaneado hasta el borrador listo para revisión en SECOP II.
-
----
-
-## El problema (cuello de botella)
-
-Diligenciar manualmente cada borrador en SECOP II implica repetir decenas de clics, búsquedas y transcripciones a través de cuatro secciones distintas (Información general, Configuración, Cuestionario y Documentos), aceptar alertas del portal, manejar menús autocompletables, verificar fuentes presupuestales y cargar anexos. Cuando se manejan múltiples procesos seguidos, el trabajo manual consume horas y multiplica el riesgo de omitir campos o cometer errores de digitación.
+> **Seguridad y cumplimiento normativo:** consulta el documento dedicado [**`SEGURIDAD.md`**](./SEGURIDAD.md) para revisar en detalle los controles técnicos, las 6 indicaciones obligatorias y su alineación con las normas colombianas aplicables (Ley 1581 de 2012, Ley 1712 de 2014, Ley 80 de 1993, Ley 1150 de 2007, Decreto 1082 de 2015, Ley 527 de 1999 y Ley 1273 de 2009).
 
 ---
 
-## Cómo funciona (diagrama de flujo)
+## Tabla de contenido
 
-```mermaid
-flowchart TD
-  A[GUI app_bot_secop.py: carga JSON + carpeta PDFs + flags] --> B[Playwright Chromium visible: inicio de sesión manual en SECOP II]
-  B --> C{Modo de entrada}
-  C -->|Nuevo| D[Procesos → Tipos de proceso → crear proceso]
-  C -->|Retomar por número| E[Procesos de la Entidad Estatal → buscar → aceptar alerta 6 meses → abrir enlace]
-  D --> F[detect_active_secop_tab]
-  E --> F
-  F -->|info_general| G[4.1 Información general: ref, nombre, objeto, UNSPSC, PAA=No, tipo, justificación, duración, fecha, publicitario=No]
-  G --> H[Continuar → Modal PAA: No + PAA EN ACTUALIZACION + Confirmar]
-  H --> I
-  F -->|configuracion| I[4.2 Configuración: checks normativos=No, destinación=Funcionamiento, fechas, valor base, 5 fuentes=No, Otros Recursos=Sí + valor exacto, verificación 3 pasadas, Guardar]
-  I --> J
-  F -->|cuestionario| J[4.3 Cuestionario: captura colapsado → clic + anclado → captura desplegado → llena solo vacíos → Guardar]
-  J --> K
-  F -->|documentos| K[4.4 Documentos PDF: carga opcional desde carpeta local]
-  K --> L[Guardado final en borrador → checkpoint + historial + reporte CSV + diagnóstico JSON]
+1. [Requisitos previos](#requisitos-previos)
+2. [Contenido del paquete](#contenido-del-paquete)
+3. [Instalación y ejecución rápida](#instalación-y-ejecución-rápida)
+4. [Barra de herramientas y pestañas](#barra-de-herramientas-y-pestañas)
+5. [Modos de operación](#modos-de-operación)
+6. [Confirmación obligatoria antes de iniciar](#confirmación-obligatoria-antes-de-iniciar)
+7. [Archivos generados localmente](#archivos-generados-localmente)
+8. [Generar ejecutable (.exe) para compartir](#generar-ejecutable-exe-para-compartir)
+9. [Solución de problemas](#solución-de-problemas)
+10. [Seguridad y marco legal](#seguridad-y-marco-legal)
+11. [Soporte técnico y contacto](#soporte-técnico-y-contacto)
+
+---
+
+## Requisitos previos
+
+- **Sistema operativo:** Windows 10 u 11.
+- **Python:** versión **3.10 o superior** (incluye `tkinter`), solo necesario para ejecutar desde código o compilar el `.exe`. Asegúrate de marcar *«Add Python to PATH»* durante la instalación.
+- **Navegador:** Chromium de Playwright, o **Microsoft Edge / Google Chrome** instalado en Windows (detección automática en caso de no encontrar Chromium).
+- **Cuenta autorizada en SECOP II** (el inicio de sesión siempre se realiza manualmente).
+
+---
+
+## Contenido del paquete
+
+| Archivo | Función |
+| --- | --- |
+| `ejecutar_bot.bat` | Lanzador en un clic para Windows: verifica/instala dependencias, descarga Chromium y abre la interfaz gráfica. |
+| `generar_ejecutable.bat` | Compilador en un clic para Windows: genera **`dist\Bot_SECOP_II.exe`** con PyInstaller para compartir el bot sin entregar archivos `.py`. |
+| `app_bot_secop.py` | Ventana principal de escritorio (Tkinter) con diseño limpio estándar en fondo blanco, botón **Ayuda y seguridad**, confirmación obligatoria previa al inicio, historial y registro en vivo. |
+| `bot_secop.py` | Motor de automatización Playwright con soporte para iframes y modales VORTAL, flujo bilingüe (ES/EN), detección automática de Edge/Chrome, reintentos, historial y diagnóstico. |
+| `cola_secop.json` | Cola inicial de expedientes exportada desde la aplicación web (puedes reemplazarla desde el botón **Cargar archivo JSON**). |
+| `arbol_rutas_secop.json` | Mapa de referencia de etapas, rutas y selectores de SECOP II. |
+| `requirements.txt` | Dependencia mínima de Python (`playwright>=1.49.0`). |
+| `SEGURIDAD.md` | Documento independiente de seguridad, privacidad, las 6 indicaciones obligatorias y referencia normativa colombiana. |
+| `README.md` | Esta documentación general. |
+
+---
+
+## Instalación y ejecución rápida
+
+1. **Descomprime** el paquete ZIP en una carpeta local (por ejemplo, `C:\bot_secop`).
+2. Haz doble clic en **`ejecutar_bot.bat`** (o abre `Bot_SECOP_II.exe` si ya compilaste el ejecutable).
+3. En la ventana **Bot Local SECOP II — Régimen Especial**:
+   - Pulsa **Cargar archivo JSON** para seleccionar tu cola de contratos (si existe `cola_secop.json` en la misma carpeta, se carga automáticamente).
+   - Ten en cuenta que la configuración exportada tiene **omitir carga del PDF anexo (solo prueba)** activada.
+   - Marca el modo que corresponda (consulta [Modos de operación](#modos-de-operación)).
+   - Pulsa **▶ Iniciar bot en SECOP II**.
+4. **Lee y confirma** el recuadro de **Indicaciones de seguridad** (marca la casilla de compromiso para habilitar **Aceptar y continuar**).
+5. Se abrirá el navegador: **inicia sesión manualmente** con tu usuario y contraseña y selecciona la entidad/perfil correspondiente.
+6. Cuando el bot detecte el Escritorio de SECOP II, procesará la cola automáticamente y cerrará la sesión del navegador al finalizar.
+
+---
+
+## Barra de herramientas y pestañas
+
+### Botones superiores
+- **Cargar archivo JSON:** importa cualquier cola de expedientes en formato JSON.
+- **Elegir carpeta PDFs:** selecciona la carpeta local donde se encuentran los expedientes PDF.
+- **Abrir diagnóstico:** abre `diagnostico_secop.json` para revisión técnica cuando exista.
+- **Ayuda y seguridad:** abre una ventana con las indicaciones de uso, las 6 indicaciones de seguridad en recuadros blancos estándar y el contacto de soporte (`gonzalo.ra2@protonmail.com`).
+- **▶ Iniciar bot en SECOP II:** abre el aviso obligatorio de seguridad antes de arrancar la automatización.
+
+### Pestañas principales
+- **Cola actual:** muestra la tabla de expedientes cargados desde el archivo JSON.
+- **Historial (N):** conserva el estado de cada proceso trabajado en el equipo:
+  - **Verde — `Proceso guardado`:** borrador o modificatorio guardado y confirmado.
+  - **Amarillo — `Proceso en edición`:** proceso iniciado o pendiente de cierre/revisión.
+- **Seguridad y soporte:** resumen con tarjetas en fondo blanco estándar, reglas de operación segura y datos de soporte.
+- **Registro en vivo (panel inferior):** seguimiento paso a paso de la ejecución.
+
+---
+
+## Modos de operación
+
+| Modo | Cómo activarlo | Qué hace el bot |
+| --- | --- | --- |
+| **Crear proceso nuevo** *(por defecto)* | Ninguna casilla marcada | Crea el proceso en SECOP II, diligencia formulario, configuración, cuestionario, selecciona o crea el contratista, anexa el PDF y guarda únicamente como **borrador** hasta confirmar *«proceso guardado con éxito»*. Deja *«¿Es una adquisición del PAA?»* en **No** para que el usuario la valide manualmente antes de publicar. |
+| **Retomar por número de contrato** | Marcar **Retomar por número de contrato** | Busca el borrador existente en *Procesos de la Entidad Estatal* para continuar su diligenciamiento sin duplicarlo. |
+| **Modo modificatorio** | Marcar **Modo modificatorio (contratos ya creados)** | Entra a *Procesos de la Entidad Estatal → Mis procesos → Todos*, busca el contrato, abre *Detalle → Modificaciones / Adendas → Crear*, registra la justificación `SE ANEXAN DOCUMENTOS DEL PROCESO`, configura *Only Give Publicity? = Sí*, selecciona o crea el contratista, ajusta *Budget Settings* (*Own Resources = Sí* con el valor del contrato, resto en *No*), confirma y cierra, anexa el expediente PDF desde *Editar Documentos del Proceso* y guarda con **Realizar modificación**. |
+
+> **Nota:** las casillas *Retomar por número de contrato* y *Modo modificatorio (contratos ya creados)* son excluyentes entre sí.
+
+---
+
+## Confirmación obligatoria antes de iniciar
+
+Antes de habilitar la apertura de SECOP II, el bot exige leer y confirmar estas **6 indicaciones de seguridad**:
+
+1. **Contraseñas e ingreso manual:** Esta herramienta NUNCA almacena contraseñas; el ingreso a SECOP es manual en cada proceso.
+2. **Cierre automático de sesión:** La sesión se cierra automáticamente al terminar.
+3. **Guardado en borrador y validación previa:** Los procesos SIEMPRE quedan guardados en borrador; antes de publicar se debe ingresar a la plataforma y validar los datos relacionados por la herramienta.
+4. **Adquisición del PAA:** La herramienta selecciona por defecto "No" en la casilla que corresponde a "¿Es una adquisición del PAA?" por lo que el usuario antes de publicar el proceso debe validar de forma manual y agregar la adquisición relacionada con el proceso.
+5. **Archivos locales en el equipo:** La herramienta guarda archivos locales en el equipo (cola, historial y reportes). Protege el equipo y elimínalos cuando no se necesiten.
+6. **Expedientes no procesados por el EXTRACTOR:** Cuando se selecciona un expediente que no ha sido procesado por el EXTRACTOR, esta herramienta no filtra automáticamente datos sensibles en los anexos, por lo que si se va a cargar un proceso que no haya sido validado antes, el usuario debe revisar qué documentos se cargan, según las instrucciones de la entidad y la normatividad aplicable.
+
+El botón **Aceptar y continuar** permanece deshabilitado hasta que el usuario marque la casilla de compromiso y cumplimiento normativo. Si pulsa **Cancelar** o cierra la ventana, el inicio se aborta.
+
+---
+
+## Archivos generados localmente
+
+| Archivo | Descripción |
+| --- | --- |
+| `historial_secop.json` | Historial persistente de contratos procesados con estado (`Proceso guardado` / `Proceso en edición`), fecha y detalle. |
+| `checkpoint_secop.json` | Control de avance por expediente para evitar repetir contratos ya completados. |
+| `reporte_secop.csv` | Resumen tabular de la ejecución con estado, paso donde falló (si hubo error) y errores de validación de SECOP II. |
+| `diagnostico_secop.json` | Registro técnico detallado de pasos y selectores detectados en pantalla para depuración (sin contraseñas). |
+
+> Recuerda proteger tu computador y eliminar estos archivos locales cuando ya no los necesites.
+
+---
+
+## Generar ejecutable (`.exe`) para compartir
+
+1. Descomprime el ZIP en tu PC (por ejemplo, `C:\bot_secop`).
+2. Haz doble clic en **`generar_ejecutable.bat`**.
+   - Verifica Python, instala/actualiza `playwright` y `pyinstaller`, compila **`dist\Bot_SECOP_II.exe`**, limpia temporales y abre la carpeta `dist`.
+3. Entrega a tus compañeros **únicamente `Bot_SECOP_II.exe`** (y opcionalmente un `cola_secop.json` inicial).
+   - **No compartas** `app_bot_secop.py` ni `bot_secop.py`.
+   - En los equipos de tu oficina **no necesitan Python ni copiar `ms-playwright`**: el bot usa automáticamente **Microsoft Edge o Google Chrome** instalado en Windows si no encuentra Chromium de Playwright.
+
+<details>
+<summary>Comando manual (alternativa por CMD o PowerShell)</summary>
+
+```bat
+python -m pip install --upgrade playwright pyinstaller
+python -m PyInstaller --noconfirm --clean --onefile --noconsole --name "Bot_SECOP_II" --collect-all playwright --hidden-import bot_secop app_bot_secop.py
 ```
 
----
+</details>
 
-## Funciones principales
-
-### Interfaz local de escritorio (`app_bot_secop.py`)
-- **Ventana nativa en Python + Tkinter** (sin servidor local, sin HTML y sin necesidad de PyInstaller ni `.exe`).
-- **Ejecución sin congelar la interfaz:** el motor Playwright corre en un hilo `threading.Thread(..., daemon=True)`.
-- **Gestión de entradas y banderas:** carga automática de `cola_secop.json` si existe (reemplazable desde la GUI), selector de carpeta de PDFs (detecta automáticamente `Downloads` / `Descargas` si no existe `DEFAULT_PDF_DIR`), opciones de ejecución, tabla de procesos, historial y botón **Iniciar**.
-- **Compatibilidad con Windows:** lectura segura en `utf-8-sig` (evita errores con BOM de archivos editados en Excel/Windows) y rutas relativas con `Path`.
-
-### Motor RPA (`bot_secop.py`) con Playwright (`sync_api`)
-- **Navegador visible y controlado:** Chromium en modo visible (`headless=False`, `slow_mo=120`, `--start-maximized`, `no_viewport=True`) para poder supervisar cada paso en tiempo real.
-- **Doble modo de entrada:**
-  - **Nuevo:** navega desde *Procesos → Tipos de proceso* e inicia un borrador nuevo (`#btnCreateProcedureButton12`).
-  - **Retomar por número:** busca en *Procesos de la Entidad Estatal*, gestiona la alerta de 6 meses, selecciona el registro y abre el borrador.
-- **Detección inteligente de pestaña (`detect_active_secop_tab`):** reconoce en qué sección está el proceso para continuar desde ese punto sin reiniciar todo el flujo.
-- **4.1 Información general:** llena referencia, nombre, descripción (`objeto`), código UNSPSC mediante teclado (`ArrowDown + Enter`), `PAA = No`, tipo (*Prestación de servicios*), justificación (*Regla aplicable*), duración en días, fecha opcional y `publicitario = No`. Luego pulsa continuar (`#tbToolBarPlaceHolder_btnApproveDossier`) y resuelve el modal de PAA (`No` + `PAA EN ACTUALIZACION` + Confirmar).
-- **4.2 Configuración:** marca como `No` los checks normativos (Documentos Tipo, Decreto 248, Sentencia T-302, Acuerdo de Paz), selecciona destinación (`Funcionamiento`), completa fechas si están vacías, ingresa valor base, marca 5 fuentes como `No`, habilita `Otros Recursos = Sí` con el valor exacto, ejecuta **verificación en 3 pasadas** y guarda.
-- **4.3 Cuestionario:** toma captura del estado colapsado, expande el bloque anclado al control correspondiente (`incQuestionnaireCO1_OTLN_*_Check`), toma captura desplegado, llena **únicamente los campos vacíos** (UNSPSC, descripción, cantidad, precio y unidad) para no sobrescribir datos previos y guarda.
-- **4.4 Documentos PDF:** si no se omitió la carga, sube los archivos PDF correspondientes mediante `input file` o el botón de carga del portal (`#incContractDocumentsbtnUploadDocumentGen`).
-- **Guardado seguro en borrador:** ejecuta el guardado superior (`#btnSaveProcedureTop`) y deja el proceso en borrador para revisión humana antes de cualquier publicación.
-
-### Trazabilidad, reanudación y seguridad (*human-in-the-loop*)
-- **Sin credenciales almacenadas:** el inicio de sesión en SECOP II es siempre manual en el navegador abierto por Playwright.
-- **Persistencia local automática:** guarda el avance en `checkpoint_secop.json` (para retomar), registro acumulado en `historial_secop.json`, resumen tabular en `reporte_secop.csv` (con respaldo automático si cambia el formato) y traza técnica/errores en `diagnostico_secop.json`.
-
-### Web generadora (empaquetado 1 clic)
-- Interfaz web en **React / Vite + JSZip** que genera en el navegador un paquete `.zip` plano (`bot_secop_regimen_especial_YYYY-MM-DD.zip`) listo para descomprimir y ejecutar en Windows con `ejecutar_bot.bat`.
+> *Nota:* la primera vez que Windows SmartScreen muestre una advertencia de editor desconocido, pulsa **Más información → Ejecutar de todas formas**.
 
 ---
 
-## Enfoque de desarrollo
+## Solución de problemas
 
-Este proyecto fue desarrollado apoyándome en herramientas de programación asistida y *prompting*.
-
-1. **Mapeo del árbol real de rutas y reglas (`arbol_rutas_secop.json`):** identifiqué cada pestaña, alerta, modal, campo condicional y dependencia del formulario de SECOP II para que el bot no trabajara a ciegas ni dependiera de un flujo rígido.
-2. **Ingeniería del recorrido frente a fallos del portal:** fui resolviendo problemas reales que aparecen al automatizar SECOP II (selección de UNSPSC por teclado, alerta de 6 meses, secciones colapsables del cuestionario sin sobrescribir campos ya cargados, verificación triple del valor presupuestal y capturas antes/después para auditar qué hizo el bot).
-3. **Resiliencia operativa:** incorporé `detect_active_secop_tab` y `checkpoint_secop.json` para poder retomar procesos interrumpidos sin perder el avance.
-4. **Criterio de seguridad (*human-in-the-loop*):** definí deliberadamente qué **no** debía automatizarse — el inicio de sesión y la publicación final — para mantener control humano en los puntos críticos de contratación estatal.
-5. **Integración en ecosistema:** alineé la entrada del bot con la salida JSON de 15 claves de **`extractor-pdf-secop`** para eliminar la transcripción manual de principio a fin.
+- **«python no se reconoce como un comando»:** reinstala Python marcando **Add Python to PATH** y reinicia el equipo.
+- **No encuentra navegador compatible:** verifica que **Microsoft Edge** o **Google Chrome** esté instalado, o ejecuta `python -m playwright install chromium`.
+- **No adjunta el PDF:** comprueba la ruta en **Elegir carpeta PDFs** y que el nombre del archivo coincida con el JSON.
+- **El bot se detiene por un error o validación:** el navegador permanece abierto para inspección manual. Consulta `reporte_secop.csv` y pulsa **Abrir diagnóstico** para compartir `diagnostico_secop.json` con soporte.
+- **SECOP II cambió la interfaz:** envía el archivo `diagnostico_secop.json` al desarrollador para ajustar los selectores.
 
 ---
 
-## Árbol del proyecto (estructura plana del paquete `.zip`)
+## Seguridad y marco legal
 
-```text
-bot_secop_regimen_especial_YYYY-MM-DD/
-├── ejecutar_bot.bat          # Lanzador 1 clic en Windows (instala playwright/Chromium + abre GUI)
-├── requirements.txt          # Única dependencia externa: playwright>=1.49.0
-├── app_bot_secop.py          # Interfaz nativa Tkinter (archivos, opciones, tabla, historial, Iniciar)
-├── bot_secop.py              # Motor Playwright (importado como módulo por app_bot_secop.py)
-├── cola_secop.json           # Datos/cola inicial exportados desde la web
-├── arbol_rutas_secop.json    # Mapa estático de rutas, secciones y reglas del flujo
-└── README.md                 # Instrucciones rápidas
-
-# Generados automáticamente en ejecución (en la misma carpeta raíz):
-├── checkpoint_secop.json     # Avance para retomar procesos interrumpidos
-├── historial_secop.json      # Historial de ejecuciones realizadas
-├── reporte_secop.csv         # Reporte tabular de resultados (utf-8-sig)
-└── diagnostico_secop.json    # Traza detallada y registro de errores
-```
+Todos los controles técnicos, bloqueos de acciones críticas (**«Ir a publicar»**, **«Cancelar proceso»**, **«Cancelar modificación»**), distribución de responsabilidades y la alineación con las normas colombianas se encuentran detallados en el documento independiente [**`SEGURIDAD.md`**](./SEGURIDAD.md).
 
 ---
 
-## Uso rápido (Windows)
+## Soporte técnico y contacto
 
-1. Descomprime el paquete en una carpeta local (requiere **Python** instalado en el `PATH`).
-2. Haz doble clic en **`ejecutar_bot.bat`** — instala/verifica automáticamente `playwright>=1.49.0` y Chromium, y abre **`app_bot_secop.py`**.
-3. Verifica o carga tu archivo JSON de cola y tu carpeta de PDFs, elige las opciones necesarias y pulsa **Iniciar**.
-4. Inicia sesión manualmente en la ventana de Chromium que abre Playwright y supervisa el flujo hasta el guardado en borrador.
-
-> **Privacidad y seguridad:** este repositorio no almacena credenciales, contratos reales ni datos de terceros. No subas `cola_secop.json`, `checkpoint_secop.json`, `historial_secop.json`, `reporte_secop.csv` ni `diagnostico_secop.json` con información real.
+- **Desarrollador:** Gonzalo Jose Rugeles Aroca
+- **Correo electrónico:** [gonzalo.ra2@protonmail.com](mailto:gonzalo.ra2@protonmail.com)
+- **GitHub:** [@gra-runtime](https://github.com/gra-runtime)
 
 ---
-
-## Autor
-
-**Desarrollado por Gonzalo Rugeles Aroca**  
-GitHub: [@gra-runtime](https://github.com/gra-runtime)
+© 2026 **Bot SECOP II** · Desarrollado por **GONZALO JOSE RUGELES AROCA** · [@gra-runtime](https://github.com/gra-runtime)
